@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>RM Flash — Générateur de devis</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#eef2f7;font-family:'Segoe UI',system-ui,sans-serif}
+  input:focus{outline:2px solid #2a6fad;outline-offset:1px}
+  ::-webkit-scrollbar{width:6px}
+  ::-webkit-scrollbar-track{background:#eef2f7}
+  ::-webkit-scrollbar-thumb{background:#c8d8e8;border-radius:3px}
+
+  /* MODALE CLÉ API */
+  #api-overlay{position:fixed;inset:0;background:rgba(10,20,40,0.85);z-index:9999;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
+  #api-box{background:linear-gradient(135deg,#1a2e45,#1f3a56);border:1px solid rgba(255,255,255,0.12);border-radius:18px;padding:36px 32px;max-width:480px;width:90%;box-shadow:0 20px 60px rgba(0,0,0,0.5);color:#fff}
+  #api-box h2{font-family:Georgia,serif;font-size:22px;margin-bottom:8px}
+  #api-box p{font-size:13px;color:rgba(255,255,255,0.6);line-height:1.7;margin-bottom:20px}
+  #api-key-input{width:100%;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);border-radius:10px;color:#fff;padding:12px 14px;font-size:13px;font-family:monospace;margin-bottom:12px}
+  #api-key-input:focus{outline:none;border-color:rgba(100,180,255,0.5);background:rgba(255,255,255,0.12)}
+  #api-key-input::placeholder{color:rgba(255,255,255,0.25)}
+  #api-btn{width:100%;background:linear-gradient(135deg,#2a6fad,#1e5a9a);border:none;border-radius:10px;color:#fff;padding:13px;font-size:14px;font-weight:700;cursor:pointer}
+  #api-btn:hover{background:linear-gradient(135deg,#3080c0,#2a6fad)}
+  #api-note{font-size:11px;color:rgba(255,255,255,0.3);text-align:center;margin-top:10px;line-height:1.6}
+  #api-error{font-size:12px;color:#f07070;margin-bottom:10px;display:none}
+</style>
+</head>
+<body>
+
+<!-- MODALE CLÉ API -->
+<div id="api-overlay">
+  <div id="api-box">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px">
+      <div style="background:#2a6fad;border-radius:8px;width:38px;height:38px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex-shrink:0">RM</div>
+      <div>
+        <h2>RM Flash</h2>
+        <div style="font-size:10px;color:rgba(255,255,255,0.35);letter-spacing:0.2em;text-transform:uppercase">Générateur de devis</div>
+      </div>
+    </div>
+    <p>Pour activer l'analyse IA et l'audit de devis, entrez votre clé API Anthropic.<br/>Elle est stockée uniquement dans votre navigateur.</p>
+    <div id="api-error">❌ Clé invalide — vérifiez qu'elle commence par <code>sk-ant-</code></div>
+    <input id="api-key-input" type="password" placeholder="sk-ant-api03-…" autocomplete="off"/>
+    <button id="api-btn" onclick="validerCle()">✦ Activer RM Flash →</button>
+    <div id="api-note">
+      🔒 Votre clé n'est jamais envoyée à nos serveurs<br/>
+      Obtenez votre clé sur <strong>console.anthropic.com</strong>
+    </div>
+  </div>
+</div>
+
+<div id="root"></div>
+
+<script>
+function validerCle(){
+  const k=document.getElementById('api-key-input').value.trim();
+  if(!k.startsWith('sk-ant-')&&!k.startsWith('sk-')){
+    document.getElementById('api-error').style.display='block';return;
+  }
+  localStorage.setItem('rm_flash_key',k);
+  document.getElementById('api-overlay').style.display='none';
+  window.ANTHROPIC_KEY=k;
+}
+// Vérifier si clé déjà stockée
+window.addEventListener('DOMContentLoaded',()=>{
+  const k=localStorage.getItem('rm_flash_key');
+  if(k){window.ANTHROPIC_KEY=k;document.getElementById('api-overlay').style.display='none';}
+});
+</script>
+
+<script type="text/babel">
+const { useState, useRef, useCallback } = React;
+
+// ═══════════════════════════════════════════════════
+// BASE DE DONNÉES — 50 PRESTATIONS
+// ═══════════════════════════════════════════════════
+const DB = [
+  { id:"001", cat:"Salle de bain", icon:"🛁", prestation:"Rénovation complète salle de bain (< 5 m²)", mots:"salle bain sdb eau renovation complete refaire sanitaires douche baignoire petite", unite:"forfait", mini:3500, median:6000, maxi:10000 },
+  { id:"002", cat:"Salle de bain", icon:"🛁", prestation:"Rénovation complète salle de bain (5–10 m²)", mots:"grande salle bain renovation complete sdb 10m2", unite:"forfait", mini:6000, median:9000, maxi:16000 },
+  { id:"003", cat:"Salle de bain", icon:"🛁", prestation:"Pose douche à l'italienne", mots:"douche italienne receveur paroi cabine creer installer pose", unite:"forfait", mini:1700, median:3500, maxi:6500 },
+  { id:"004", cat:"Salle de bain", icon:"🛁", prestation:"Pose baignoire", mots:"baignoire bain balneo installer poser", unite:"forfait", mini:400, median:800, maxi:2200 },
+  { id:"005", cat:"Salle de bain", icon:"🛁", prestation:"Meuble vasque + lavabo", mots:"vasque lavabo meuble salle bain double evier", unite:"forfait", mini:300, median:700, maxi:1800 },
+  { id:"006", cat:"Salle de bain", icon:"🛁", prestation:"Carrelage murs salle de bain", mots:"carrelage faience mur murs pose sdb", unite:"m²", mini:50, median:90, maxi:180 },
+  { id:"007", cat:"Salle de bain", icon:"🛁", prestation:"Carrelage sol salle de bain", mots:"carrelage sol plancher pose sdb", unite:"m²", mini:45, median:80, maxi:160 },
+  { id:"008", cat:"Salle de bain", icon:"🛁", prestation:"Remplacement WC / toilettes", mots:"wc toilettes cuvette chasse eau remplacement suspendu", unite:"forfait", mini:200, median:400, maxi:1100 },
+  { id:"009", cat:"Chauffage", icon:"🔥", prestation:"Chaudière gaz à condensation", mots:"chaudiere gaz condensation remplacement chauffage central", unite:"forfait", mini:4000, median:5500, maxi:8000 },
+  { id:"010", cat:"Chauffage", icon:"🔥", prestation:"Pompe à chaleur air/air (PAC)", mots:"pac pompe chaleur air climatisation clim reversible", unite:"forfait", mini:3300, median:6600, maxi:14500 },
+  { id:"011", cat:"Chauffage", icon:"🔥", prestation:"Pompe à chaleur air/eau (PAC)", mots:"pac air eau pompe chaleur radiateur chauffage central", unite:"forfait", mini:6400, median:12700, maxi:21000 },
+  { id:"012", cat:"Chauffage", icon:"🔥", prestation:"Plancher chauffant", mots:"plancher chauffant sol rayonnant", unite:"m²", mini:50, median:85, maxi:140 },
+  { id:"013", cat:"Chauffage", icon:"🔥", prestation:"Remplacement radiateurs", mots:"radiateur convecteur remplacement electrique", unite:"unité", mini:300, median:600, maxi:1200 },
+  { id:"014", cat:"Chauffage", icon:"🔥", prestation:"Poêle à granulés / pellets", mots:"poele pellets granules bois insert cheminee", unite:"forfait", mini:2500, median:5000, maxi:9000 },
+  { id:"015", cat:"Chauffage", icon:"🔥", prestation:"Entretien chaudière", mots:"entretien maintenance revision contrat annuel chaudiere", unite:"forfait", mini:100, median:150, maxi:250 },
+  { id:"016", cat:"Isolation", icon:"🏠", prestation:"Isolation combles perdus (soufflage)", mots:"combles grenier soufflage laine toiture perdus isolation", unite:"m²", mini:17, median:40, maxi:93 },
+  { id:"017", cat:"Isolation", icon:"🏠", prestation:"Isolation combles aménageables", mots:"combles amenageables toiture rampants sous toit", unite:"m²", mini:35, median:65, maxi:110 },
+  { id:"018", cat:"Isolation", icon:"🏠", prestation:"Isolation murs par l'extérieur (ITE)", mots:"ITE isolation exterieure ravalement facade mur", unite:"m²", mini:43, median:142, maxi:238 },
+  { id:"019", cat:"Isolation", icon:"🏠", prestation:"Isolation murs par l'intérieur (ITI)", mots:"ITI isolation interieure mur interieur cloison doublage", unite:"m²", mini:18, median:55, maxi:112 },
+  { id:"020", cat:"Isolation", icon:"🏠", prestation:"Isolation plancher / vide sanitaire", mots:"vide sanitaire plancher bas sous sol", unite:"m²", mini:30, median:40, maxi:80 },
+  { id:"021", cat:"Peinture", icon:"🎨", prestation:"Peinture pièce (murs + plafond)", mots:"peinture peindre piece chambre salon murs plafond refaire", unite:"forfait", mini:400, median:750, maxi:1600 },
+  { id:"022", cat:"Peinture", icon:"🎨", prestation:"Ravalement façade partiel", mots:"ravalement facade peinture exterieure enduit crapi partiel", unite:"m²", mini:20, median:38, maxi:75 },
+  { id:"023", cat:"Peinture", icon:"🎨", prestation:"Ravalement façade complet", mots:"ravalement complet facade bardage isolation total", unite:"forfait", mini:5000, median:11000, maxi:28000 },
+  { id:"024", cat:"Peinture", icon:"🎨", prestation:"Pose papier peint", mots:"papier peint tapisserie revetement mural", unite:"m²", mini:15, median:28, maxi:55 },
+  { id:"025", cat:"Peinture", icon:"🎨", prestation:"Enduit de lissage murs", mots:"enduit lissage reboucher mur abime platre finition", unite:"m²", mini:12, median:22, maxi:45 },
+  { id:"026", cat:"Fenêtres", icon:"🪟", prestation:"Fenêtre PVC double vitrage", mots:"fenetre pvc double vitrage remplacement menuiserie", unite:"unité", mini:400, median:700, maxi:1400 },
+  { id:"027", cat:"Fenêtres", icon:"🪟", prestation:"Porte-fenêtre PVC", mots:"porte fenetre baie vitree coulissante grande", unite:"unité", mini:800, median:1400, maxi:2800 },
+  { id:"028", cat:"Fenêtres", icon:"🪟", prestation:"Fenêtre aluminium", mots:"aluminium alu fenetre menuiserie alu", unite:"unité", mini:600, median:1100, maxi:2200 },
+  { id:"029", cat:"Fenêtres", icon:"🪟", prestation:"Velux / fenêtre de toit", mots:"velux fenetre toit lucarne verriere", unite:"unité", mini:800, median:1500, maxi:3000 },
+  { id:"030", cat:"Fenêtres", icon:"🪟", prestation:"Volets roulants électriques", mots:"volets roulants motorise motorisation electrique", unite:"unité", mini:400, median:700, maxi:1500 },
+  { id:"031", cat:"Fenêtres", icon:"🪟", prestation:"Porte d'entrée", mots:"porte entree principale blindee portail", unite:"unité", mini:800, median:1800, maxi:5000 },
+  { id:"032", cat:"Électricité", icon:"⚡", prestation:"Mise aux normes tableau électrique", mots:"tableau disjoncteur norme electricite mise normes NFC", unite:"forfait", mini:800, median:1500, maxi:3500 },
+  { id:"033", cat:"Électricité", icon:"⚡", prestation:"Rénovation électrique complète", mots:"installation electrique complete remise normes renovation", unite:"forfait", mini:3000, median:6000, maxi:12000 },
+  { id:"034", cat:"Électricité", icon:"⚡", prestation:"Prise / interrupteur (point élec.)", mots:"prise interrupteur point electrique courant ajouter", unite:"unité", mini:50, median:90, maxi:180 },
+  { id:"035", cat:"Électricité", icon:"⚡", prestation:"Borne de recharge voiture (IRVE)", mots:"borne recharge voiture electrique IRVE wallbox", unite:"forfait", mini:800, median:1400, maxi:2800 },
+  { id:"036", cat:"Électricité", icon:"⚡", prestation:"VMC simple flux", mots:"VMC ventilation aeration simple flux", unite:"forfait", mini:400, median:750, maxi:1600 },
+  { id:"037", cat:"Électricité", icon:"⚡", prestation:"VMC double flux", mots:"vmc double flux ventilation echangeur", unite:"forfait", mini:2000, median:3500, maxi:6500 },
+  { id:"038", cat:"Plomberie", icon:"🔧", prestation:"Débouchage canalisation", mots:"debouchage bouche canalisation evier wc urgence", unite:"forfait", mini:100, median:180, maxi:450 },
+  { id:"039", cat:"Plomberie", icon:"🔧", prestation:"Chauffe-eau électrique (remplacement)", mots:"chauffe eau ballon cumulus eau chaude remplacement", unite:"forfait", mini:500, median:850, maxi:1800 },
+  { id:"040", cat:"Plomberie", icon:"🔧", prestation:"Chauffe-eau thermodynamique", mots:"thermodynamique CET chauffe eau pompe chaleur", unite:"forfait", mini:1500, median:2500, maxi:5000 },
+  { id:"041", cat:"Plomberie", icon:"🔧", prestation:"Remplacement tuyauterie", mots:"tuyau canalisation fuite remplacement tuyaux", unite:"ml", mini:50, median:90, maxi:180 },
+  { id:"042", cat:"Plomberie", icon:"🔧", prestation:"Réparation fuite", mots:"fuite eau reparation plombier urgent", unite:"forfait", mini:120, median:280, maxi:750 },
+  { id:"043", cat:"Plomberie", icon:"🔧", prestation:"Remplacement robinetterie", mots:"robinet mitigeur robinetterie remplacement", unite:"unité", mini:120, median:250, maxi:600 },
+  { id:"044", cat:"Maçonnerie", icon:"🧱", prestation:"Ouverture mur porteur", mots:"mur porteur ouverture abattre IPN poutre ouvrir", unite:"forfait", mini:2500, median:4500, maxi:15000 },
+  { id:"045", cat:"Maçonnerie", icon:"🧱", prestation:"Création cloison placo", mots:"cloison placo platre separation mur non porteur creer", unite:"m²", mini:35, median:65, maxi:120 },
+  { id:"046", cat:"Maçonnerie", icon:"🧱", prestation:"Dalle béton / chape", mots:"dalle beton sol chape plancher couler", unite:"m²", mini:35, median:55, maxi:130 },
+  { id:"047", cat:"Maçonnerie", icon:"🧱", prestation:"Extension / agrandissement", mots:"extension agrandissement piece supplementaire veranda construction", unite:"m²", mini:1200, median:1800, maxi:3500 },
+  { id:"048", cat:"Maçonnerie", icon:"🧱", prestation:"Enduit façade (maçonnerie)", mots:"enduit facade crapi ravalement maconnerie", unite:"m²", mini:25, median:55, maxi:110 },
+  { id:"049", cat:"Maçonnerie", icon:"🧱", prestation:"Terrassement / fondations", mots:"terrassement fondations creuser excavation", unite:"m²", mini:80, median:150, maxi:300 },
+  { id:"050", cat:"Maçonnerie", icon:"🧱", prestation:"Démolition cloison", mots:"demolition casser abattre cloison demolir", unite:"m²", mini:20, median:45, maxi:90 },
+];
+
+const COLORS = {
+  "Salle de bain":"#1a78c2","Chauffage":"#c05820","Isolation":"#2e8a45",
+  "Peinture":"#7030a0","Fenêtres":"#0e6b9e","Électricité":"#b8860b",
+  "Plomberie":"#4a7090","Maçonnerie":"#a04520"
+};
+
+const REGLES = {
+  "Isolation":["Identité entreprise + qualification RGE OBLIGATOIRE","Type de travaux (combles, ITI, ITE, vide sanitaire)","Nature exacte de l'isolant (marque, référence)","Épaisseur (cm) et résistance thermique R (m².K/W)","Certification ACERMI ou équivalent","Surface en m² avec métré détaillé","Coffrage boîtiers électriques et trappes","Isolation de la trappe d'accès","Vérification ventilation combles (DTU 40.1)","Attestation fin de travaux (aides ANAH)","Garantie décennale","Assurance RC Pro","Délai d'exécution et conditions de règlement"],
+  "Salle de bain":["Identité entreprise complète (SIRET, assurance)","N° et date du devis, durée de validité","Dépose et évacuation équipements existants","Étanchéité à l'eau SEL/SPEC (DTU 52.2)","Plomberie : alimentation EC/EF (diamètres, matériaux)","Plomberie : évacuation (siphon, descentes)","Carrelage sol (marque, référence, format, classe PEI)","Carrelage murs (marque, référence)","Colle C2 minimum zone humide","Électricité NF C 15-100 : IP44, différentiel 30mA","Ventilation/VMC (DTU 68.3)","Garantie décennale (n° de police)","Conditions de règlement"],
+  "Chauffage":["Identité entreprise + qualification RGE","Marque, modèle EXACT, puissance (kW)","Rendement/efficacité (COP, SCOP, PCS)","Raccordement gaz ou électrique","Thermostat programmable (marque, modèle)","Test d'étanchéité gaz (attestation Qualigaz)","Mise en service et formation","Garantie décennale + garantie constructeur","Conditions de règlement"],
+  "Électricité":["Identité entreprise + qualification Qualifelec","Référence norme NF C 15-100","Marque et modèle du tableau électrique","Protections différentielles 30mA type A et AC","Prise de terre (résistance < 100Ω)","Attestation conformité CONSUEL","Garantie décennale","Conditions de règlement"],
+  "Fenêtres":["Identité entreprise + qualification Qualibat","Marque, gamme, modèle, dimensions exactes L×H","Performance thermique Uw (W/m².K)","Certification NF Fenêtre","Label RGE si éligibilité aides","Étanchéité air/eau/vent (DTU 36.5)","Garantie décennale + biennale","Conditions de règlement"],
+  "Plomberie":["Identité entreprise (SIRET, assurance)","Matériaux canalisations (diamètres)","Test de pression réseau (10 bars, DTU 60.11)","Chauffe-eau : marque, modèle, volume, classe énergie","Garantie décennale","Conditions de règlement"],
+  "Maçonnerie":["Identité entreprise + qualification Qualibat","Étude de structure (bureau d'études si mur porteur)","IPN/poutre : section, longueur, acier certifié","Garantie décennale OBLIGATOIRE","Dommages-Ouvrage recommandée","Conditions de règlement"],
+  "Peinture":["Identité entreprise (SIRET, assurance)","Nature peinture (marque, référence, fini)","Nombre de couches minimum (2 couches)","Surfaces en m² détaillées","Garantie biennale","Conditions de règlement"]
+};
+const CATS_AUDIT = Object.keys(REGLES);
+
+const fmt = (n) => new Intl.NumberFormat("fr-FR").format(Math.round(n)) + " €";
+const devisNum = "DEV-" + Date.now().toString().slice(-6);
+const devisDate = new Date().toLocaleDateString("fr-FR", { day:"2-digit", month:"long", year:"numeric" });
+
+function norm(s) {
+  return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9\s]/g," ");
+}
+function searchDB(q) {
+  if (!q || q.length < 2) return [];
+  const nq = norm(q);
+  const words = nq.split(/\s+/).filter(w => w.length > 2);
+  if (!words.length) return [];
+  return DB.map(item => {
+    const hay = norm(item.prestation + " " + item.mots + " " + item.cat);
+    let sc = 0;
+    words.forEach(w => { if (hay.includes(w)) sc += w.length > 4 ? 3 : 1; });
+    if (hay.includes(nq)) sc += 5;
+    return { ...item, sc };
+  }).filter(i => i.sc > 0).sort((a,b) => b.sc - a.sc).slice(0, 5);
+}
+
+// Appel API Anthropic direct (sans serveur)
+async function callClaude(messages, max_tokens=200, beta=false) {
+  const key = window.ANTHROPIC_KEY || localStorage.getItem('rm_flash_key') || '';
+  const headers = {
+    "Content-Type": "application/json",
+    "x-api-key": key,
+    "anthropic-version": "2023-06-01",
+    "anthropic-dangerous-direct-browser-access": "true"
+  };
+  if (beta) headers["anthropic-beta"] = "pdfs-2024-09-25";
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ model:"claude-sonnet-4-20250514", max_tokens, messages })
+  });
+  const d = await res.json();
+  if (!res.ok) throw new Error(d?.error?.message || "Erreur API " + res.status);
+  return d;
+}
+
+function RMFlash() {
+  const [tab, setTab] = useState("devis");
+  const [query, setQuery] = useState("");
+  const [suggestions, setSuggestions] = useState([]);
+  const [lines, setLines] = useState([]);
+  const [clientNom, setClientNom] = useState("");
+  const [clientAdresse, setClientAdresse] = useState("");
+  const [clientTel, setClientTel] = useState("");
+  const [aiBubble, setAiBubble] = useState(null);
+  const [aiLoading, setAiLoading] = useState(false);
+
+  const [auditStep, setAuditStep] = useState("idle");
+  const [auditFile, setAuditFile] = useState(null);
+  const [auditFileName, setAuditFileName] = useState("");
+  const [auditFileSize, setAuditFileSize] = useState("");
+  const [auditFileType, setAuditFileType] = useState(null);
+  const [auditDragging, setAuditDragging] = useState(false);
+  const [auditLoading, setAuditLoading] = useState("");
+  const [auditResult, setAuditResult] = useState(null);
+  const [auditError, setAuditError] = useState("");
+  const fileInputRef = useRef();
+
+  const handleSearch = (val) => {
+    setQuery(val); setAiBubble(null); setSuggestions(searchDB(val));
+  };
+
+  const analyseIA = async () => {
+    const suggs = searchDB(query);
+    if (!query.trim() || !suggs.length) return;
+    setAiLoading(true);
+    const list = suggs.slice(0,3).map(s => `• ${s.prestation} (${s.unite}) — médian : ${s.median}€`).join("\n");
+    try {
+      const d = await callClaude([{ role:"user", content:`Tu es assistant RM Flash, devis bâtiment français. L'artisan a tapé : "${query}"\nPrestations trouvées :\n${list}\nRéponds UNIQUEMENT en JSON strict sans backtick :\n{"msg":"max 12 mots","tip":"conseil pro 15 mots ou null","warn":"alerte ou null"}` }], 200);
+      const j = JSON.parse(d.content?.[0]?.text || "{}");
+      setAiBubble(j);
+    } catch(e) { console.error(e); }
+    setAiLoading(false);
+  };
+
+  const addLine = (id) => {
+    const item = DB.find(d => d.id === id);
+    if (!item || lines.find(l => l.id === id)) return;
+    setLines(prev => [...prev, { ...item, qty:1, pu:item.median }]);
+    setQuery(""); setSuggestions([]); setAiBubble(null);
+  };
+  const removeLine = (id) => setLines(prev => prev.filter(l => l.id !== id));
+  const updateLine = (id, field, val) => setLines(prev => prev.map(l => l.id===id ? {...l,[field]:parseFloat(val)||0} : l));
+
+  const ttc = lines.reduce((s,l) => s + l.qty*l.pu, 0);
+  const ht  = ttc/1.1;
+  const tva = ttc-ht;
+  const hasAides = lines.some(l => ["Isolation","Chauffage","Fenêtres"].includes(l.cat));
+
+  const handleAuditFile = useCallback((file) => {
+    if (!file) return;
+    const allowed = ["application/pdf","image/jpeg","image/jpg","image/png","image/webp"];
+    if (!allowed.includes(file.type)) { setAuditError("Format non supporté. PDF ou image JPG/PNG uniquement."); setAuditStep("error"); return; }
+    if (file.size > 10*1024*1024) { setAuditError("Fichier trop volumineux (max 10 Mo)."); setAuditStep("error"); return; }
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      setAuditFile(e.target.result.split(",")[1]);
+      setAuditFileType(file.type);
+      setAuditFileName(file.name);
+      setAuditFileSize((file.size/1024).toFixed(0) + " Ko");
+      setAuditStep("ready"); setAuditResult(null);
+    };
+    reader.readAsDataURL(file);
+  }, []);
+
+  const lancerAudit = async () => {
+    if (!auditFile) return;
+    setAuditStep("loading"); setAuditResult(null);
+    const fb = auditFileType==="application/pdf"
+      ? { type:"document", source:{ type:"base64", media_type:"application/pdf", data:auditFile } }
+      : { type:"image",    source:{ type:"base64", media_type:auditFileType, data:auditFile } };
+    try {
+      setAuditLoading("Étape 1/2 — Lecture du devis…");
+      const d1 = await callClaude([{ role:"user", content:[fb, { type:"text", text:`Lis ce devis. Identifie les types de travaux parmi : ${CATS_AUDIT.join(", ")}. Réponds UNIQUEMENT avec les noms exacts séparés par des virgules.` }]}], 100, true);
+      const catsText = (d1.content||[]).filter(b=>b.type==="text").map(b=>b.text).join("").trim();
+      const detected = catsText.split(",").map(c=>c.trim()).filter(c=>CATS_AUDIT.includes(c));
+      const cats = detected.length ? detected : ["Isolation"];
+
+      setAuditLoading("Étape 2/2 — Analyse règles de l'art…");
+      let regles = "";
+      cats.forEach(cat => { const r=REGLES[cat]; if(r){ regles+=`\n=== ${cat.toUpperCase()} ===\n`; r.forEach((p,i)=>regles+=`${i+1}. ${p}\n`); }});
+      const d2 = await callClaude([{ role:"user", content:[fb, { type:"text",
+        text:`Tu es expert bâtiment français (DTU, NF, CAPEB, FFB). Analyse ce devis (${cats.join(", ")}) :\n${regles}\nRÉPONDS UNIQUEMENT en JSON sans backtick :\n{"score":7,"score_comment":"...","presents":["..."],"partiels":[{"poste":"...","detail":"..."}],"absents_critiques":["..."],"alertes":["..."],"synthese":"..."}`
+      }]}], 3000, true);
+      let raw = (d2.content||[]).filter(b=>b.type==="text").map(b=>b.text).join("").trim().replace(/```json|```/gi,"").trim();
+      const json = JSON.parse(raw.substring(raw.indexOf("{"), raw.lastIndexOf("}")+1));
+      setAuditResult(json); setAuditStep("result");
+    } catch(err) { setAuditError(err.message); setAuditStep("error"); }
+  };
+
+  const resetAudit = () => { setAuditStep("idle"); setAuditFile(null); setAuditResult(null); setAuditError(""); if(fileInputRef.current) fileInputRef.current.value=""; };
+
+  const sc = auditResult?.score||0;
+  const scColor = sc>=8?"#4ecf80":sc>=5?"#e0a830":"#f07070";
+  const scBg    = sc>=8?"rgba(30,102,53,0.3)":sc>=5?"rgba(200,146,42,0.22)":"rgba(176,48,48,0.25)";
+
+  const S = {
+    wrap:{ background:"#eef2f7", minHeight:"100vh", fontFamily:"'Segoe UI',system-ui,sans-serif", fontSize:14, color:"#0f1f30" },
+    header:{ background:"linear-gradient(135deg,#1a2e45,#1f3a56)", padding:"0 24px", height:56, display:"flex", alignItems:"center", justifyContent:"space-between", boxShadow:"0 3px 20px rgba(0,0,0,0.22)" },
+    logo:{ fontFamily:"Georgia,serif", fontSize:20, fontWeight:700, color:"#fff" },
+    tabs:{ display:"flex", gap:6, padding:"16px 24px 0", maxWidth:1100, margin:"0 auto" },
+    tab:{ padding:"9px 20px", borderRadius:"10px 10px 0 0", border:"none", cursor:"pointer", fontSize:13, fontWeight:600, transition:"all 0.2s" },
+    layout:{ maxWidth:1100, margin:"0 auto", padding:"0 24px 32px", display:"grid", gridTemplateColumns:"1fr 300px", gap:20, alignItems:"start" },
+    card:{ background:"#f6f9fc", border:"1px solid #dde6f0", borderRadius:13, padding:"20px 22px", marginBottom:14, boxShadow:"0 2px 14px rgba(15,31,48,0.07)" },
+    inp:{ width:"100%", background:"#eef2f7", border:"1px solid #c8d8e8", borderRadius:8, color:"#0f1f30", padding:"9px 12px", fontSize:13, outline:"none", boxSizing:"border-box" },
+    btnMain:{ background:"#2a6fad", border:"none", borderRadius:9, color:"#fff", padding:"11px 20px", cursor:"pointer", fontSize:13, fontWeight:600, whiteSpace:"nowrap" },
+    lbl:{ fontSize:9, fontWeight:700, letterSpacing:"0.14em", textTransform:"uppercase", color:"#7a98b4", marginBottom:4, display:"block" },
+    stitle:{ fontSize:10, fontWeight:700, letterSpacing:"0.2em", textTransform:"uppercase", color:"#7a98b4", marginBottom:12 },
+  };
+
+  // Bouton changer de clé
+  const changerCle = () => {
+    localStorage.removeItem('rm_flash_key');
+    window.ANTHROPIC_KEY = '';
+    document.getElementById('api-key-input').value = '';
+    document.getElementById('api-overlay').style.display = 'flex';
+  };
+
+  return (
+    <div style={S.wrap}>
+      <div style={S.header}>
+        <div style={{display:"flex",alignItems:"center",gap:12}}>
+          <div style={{background:"#2a6fad",borderRadius:8,width:34,height:34,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,color:"#fff",fontSize:13}}>RM</div>
+          <div>
+            <div style={S.logo}>Flash</div>
+            <div style={{fontSize:9,color:"rgba(255,255,255,0.35)",letterSpacing:"0.2em",textTransform:"uppercase"}}>Générateur de devis</div>
+          </div>
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:12}}>
+          <span style={{fontFamily:"monospace",fontSize:11,color:"rgba(200,220,255,0.8)"}}>{devisNum}</span>
+          <span style={{fontSize:11,color:"rgba(255,255,255,0.35)"}}>{devisDate}</span>
+          <button onClick={changerCle} style={{background:"rgba(255,255,255,0.07)",border:"1px solid rgba(255,255,255,0.15)",color:"rgba(255,255,255,0.45)",borderRadius:6,padding:"5px 10px",cursor:"pointer",fontSize:10}}>🔑 Clé API</button>
+        </div>
+      </div>
+
+      <div style={S.tabs}>
+        {[["devis","📋 Générateur de devis"],["audit","🔍 Audit devis artisan"]].map(([key,label]) => (
+          <button key={key} onClick={()=>setTab(key)} style={{...S.tab,
+            background: tab===key?"#f6f9fc":"transparent",
+            color: tab===key?"#2a6fad":"#7a98b4",
+            borderBottom: tab===key?"2px solid #2a6fad":"2px solid transparent"
+          }}>{label}</button>
+        ))}
+      </div>
+
+      {tab==="devis" && (
+        <div style={S.layout}>
+          <div>
+            <div style={S.card}>
+              <div style={S.stitle}>Informations client</div>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10}}>
+                {[["Nom / Société",clientNom,setClientNom,"Jean Dupont"],["Adresse chantier",clientAdresse,setClientAdresse,"12 rue de la Paix"],["Téléphone",clientTel,setClientTel,"06 12 34 56 78"]].map(([lbl,val,set,ph]) => (
+                  <div key={lbl}><label style={S.lbl}>{lbl}</label><input style={S.inp} value={val} onChange={e=>set(e.target.value)} placeholder={ph}/></div>
+                ))}
+              </div>
+            </div>
+
+            <div style={{...S.card, background:"linear-gradient(135deg,#f0f6fd,#e8f1fa)", border:"1px solid #c4d8ee"}}>
+              <div style={S.stitle}>Recherche intelligente</div>
+              <div style={{fontSize:12,color:"#3a5570",marginBottom:12}}>Décrivez le travail librement — l'IA identifie la prestation et propose le prix médian du marché</div>
+              <div style={{display:"flex",gap:10}}>
+                <input style={{...S.inp,flex:1,padding:"11px 14px",fontSize:14,background:"#fff"}}
+                  value={query} onChange={e=>handleSearch(e.target.value)}
+                  onKeyDown={e=>e.key==="Enter"&&analyseIA()}
+                  placeholder="Ex : refaire la douche, isolation combles, tableau électrique…"/>
+                <button style={{...S.btnMain, opacity:(!query||!suggestions.length)?0.5:1}}
+                  disabled={!query||!suggestions.length||aiLoading}
+                  onClick={analyseIA}>
+                  {aiLoading?"…":"✦ Analyser"}
+                </button>
+              </div>
+
+              {aiBubble && (
+                <div style={{marginTop:12,background:"linear-gradient(135deg,#e8f3fd,#ddeefa)",border:"1px solid #aacce8",borderRadius:10,padding:"13px 16px"}}>
+                  <div style={{display:"flex",gap:10,alignItems:"flex-start"}}>
+                    <span style={{fontSize:15}}>✦</span>
+                    <div>
+                      <p style={{fontWeight:700,fontSize:13,margin:0}}>{aiBubble.msg}</p>
+                      {aiBubble.tip&&aiBubble.tip!=="null"&&<p style={{fontSize:12,color:"#3a5570",marginTop:4}}>💡 {aiBubble.tip}</p>}
+                      {aiBubble.warn&&aiBubble.warn!=="null"&&<p style={{fontSize:12,color:"#b03030",marginTop:6,background:"#fdf0f0",borderRadius:6,padding:"7px 10px"}}>⚠️ {aiBubble.warn}</p>}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {suggestions.length>0 && (
+                <div style={{marginTop:12}}>
+                  <div style={{fontSize:9,fontWeight:700,letterSpacing:"0.15em",textTransform:"uppercase",color:"#7a98b4",marginBottom:8}}>{suggestions.length} résultat{suggestions.length>1?"s":""} — cliquez pour ajouter</div>
+                  {suggestions.map(s => {
+                    const c = COLORS[s.cat]||"#4a7090";
+                    const done = !!lines.find(l=>l.id===s.id);
+                    return (
+                      <div key={s.id} onClick={()=>addLine(s.id)} style={{background:done?"#deeaf8":"#f6f9fc",border:`1px solid ${done?"#a8c8e8":"#dde6f0"}`,borderRadius:11,padding:"12px 14px",marginBottom:8,display:"flex",justifyContent:"space-between",alignItems:"center",cursor:"pointer",transition:"all 0.18s",boxShadow:"0 2px 8px rgba(15,31,48,0.06)"}}>
+                        <div style={{flex:1}}>
+                          <div style={{display:"flex",alignItems:"center",gap:7,marginBottom:4}}>
+                            <span>{s.icon}</span>
+                            <span style={{fontSize:9,fontWeight:700,letterSpacing:"0.1em",textTransform:"uppercase",borderRadius:4,padding:"2px 7px",border:"1px solid",color:c,background:c+"18",borderColor:c+"40"}}>{s.cat}</span>
+                            {done&&<span style={{fontSize:9,fontWeight:700,color:"#2a6fad"}}>✓ Ajouté</span>}
+                          </div>
+                          <div style={{fontWeight:700,fontSize:13}}>{s.prestation}</div>
+                          <div style={{fontSize:11,color:"#7a98b4",marginTop:3}}>par {s.unite} · min {fmt(s.mini)} — max {fmt(s.maxi)}</div>
+                        </div>
+                        <div style={{textAlign:"right",marginLeft:14,flexShrink:0}}>
+                          <div style={{fontSize:9,color:"#7a98b4",marginBottom:2}}>Prix médian</div>
+                          <div style={{fontFamily:"Georgia,serif",fontSize:22,fontWeight:800,color:c}}>{fmt(s.median)}</div>
+                          {!done&&<div style={{fontSize:10,color:"#2a6fad",fontWeight:700,marginTop:4}}>+ Ajouter →</div>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {lines.length===0 ? (
+              <div style={{textAlign:"center",padding:"60px 0",color:"#7a98b4"}}>
+                <div style={{fontSize:44,marginBottom:12,opacity:0.25}}>📋</div>
+                <div style={{fontSize:18,fontWeight:600}}>Votre devis est vide</div>
+                <div style={{fontSize:12,marginTop:6,opacity:0.7}}>Décrivez une prestation ci-dessus pour commencer</div>
+              </div>
+            ) : (
+              <div>
+                <div style={{fontSize:10,fontWeight:700,letterSpacing:"0.18em",textTransform:"uppercase",color:"#7a98b4",marginBottom:10}}>Détail · {lines.length} ligne{lines.length>1?"s":""}</div>
+                {lines.map(l => {
+                  const c = COLORS[l.cat]||"#4a7090";
+                  return (
+                    <div key={l.id} style={{background:"#f6f9fc",border:"1px solid #dde6f0",borderLeft:`3px solid ${c}`,borderRadius:12,padding:"13px 15px",marginBottom:10,display:"grid",gridTemplateColumns:"1fr 80px 120px 110px 28px",gap:10,alignItems:"center",boxShadow:"0 2px 8px rgba(15,31,48,0.06)"}}>
+                      <div>
+                        <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:4}}>
+                          <span>{l.icon}</span>
+                          <span style={{fontSize:9,fontWeight:700,letterSpacing:"0.1em",textTransform:"uppercase",borderRadius:4,padding:"2px 7px",border:"1px solid",color:c,background:c+"18",borderColor:c+"40"}}>{l.cat}</span>
+                        </div>
+                        <div style={{fontWeight:700,fontSize:13}}>{l.prestation}</div>
+                        <div style={{fontSize:10,color:"#7a98b4",marginTop:2}}>Fourchette : {fmt(l.mini)} — {fmt(l.maxi)} · <span style={{color:"#2a6fad",fontWeight:700}}>Médiane : {fmt(l.median)}</span></div>
+                      </div>
+                      <div>
+                        <label style={S.lbl}>Qté/{l.unite}</label>
+                        <input type="number" min="0.1" step="0.1" value={l.qty} onChange={e=>updateLine(l.id,"qty",e.target.value)} style={{...S.inp,textAlign:"center",fontFamily:"monospace",padding:"6px 4px"}}/>
+                      </div>
+                      <div>
+                        <label style={S.lbl}>Prix unit. TTC</label>
+                        <div style={{display:"flex",alignItems:"center",gap:4}}>
+                          <input type="number" min="0" value={l.pu} onChange={e=>updateLine(l.id,"pu",e.target.value)} style={{...S.inp,textAlign:"right",fontFamily:"monospace",padding:"6px 8px"}}/>
+                          <span style={{color:"#7a98b4",fontSize:12}}>€</span>
+                        </div>
+                      </div>
+                      <div style={{textAlign:"right"}}>
+                        <label style={S.lbl}>Total TTC</label>
+                        <div style={{fontFamily:"Georgia,serif",fontSize:19,fontWeight:800,color:c}}>{fmt(l.qty*l.pu)}</div>
+                      </div>
+                      <button onClick={()=>removeLine(l.id)} style={{background:"none",border:"none",color:"#c8d8e8",cursor:"pointer",fontSize:20,lineHeight:1,padding:2}}>×</button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div style={{position:"sticky",top:16,display:"flex",flexDirection:"column",gap:12}}>
+            <div style={S.card}>
+              <div style={S.stitle}>Récapitulatif</div>
+              {lines.length===0 ? (
+                <div style={{color:"#7a98b4",fontSize:12,textAlign:"center",padding:"12px 0",fontStyle:"italic"}}>Aucune prestation</div>
+              ) : (
+                <>
+                  {lines.map(l => {
+                    const c=COLORS[l.cat]||"#4a7090";
+                    return <div key={l.id} style={{display:"flex",justifyContent:"space-between",marginBottom:9,paddingBottom:9,borderBottom:"1px solid #dde6f0"}}>
+                      <div style={{flex:1,marginRight:8}}>
+                        <div style={{fontSize:12,fontWeight:600,color:"#3a5570"}}>{l.icon} {l.prestation}</div>
+                        <div style={{fontSize:10,color:"#7a98b4",fontFamily:"monospace"}}>{l.qty} × {fmt(l.pu)}</div>
+                      </div>
+                      <div style={{fontFamily:"Georgia,serif",fontSize:14,fontWeight:700,color:c,whiteSpace:"nowrap"}}>{fmt(l.qty*l.pu)}</div>
+                    </div>;
+                  })}
+                  <div style={{borderTop:"1px solid #dde6f0",paddingTop:12,marginTop:4}}>
+                    <div style={{display:"flex",justifyContent:"space-between",marginBottom:6,fontSize:12,color:"#7a98b4"}}><span>Montant HT</span><span style={{fontFamily:"monospace"}}>{fmt(ht)}</span></div>
+                    <div style={{display:"flex",justifyContent:"space-between",marginBottom:4,fontSize:12,color:"#7a98b4"}}><span>TVA (10 %)</span><span style={{fontFamily:"monospace"}}>{fmt(tva)}</span></div>
+                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginTop:14,paddingTop:14,borderTop:"2px solid #2a6fad"}}>
+                      <span style={{fontSize:11,fontWeight:700,letterSpacing:"0.15em",textTransform:"uppercase",color:"#3a5570"}}>Total TTC</span>
+                      <span style={{fontFamily:"Georgia,serif",fontSize:32,fontWeight:800,color:"#2a6fad",letterSpacing:"-0.03em"}}>{fmt(ttc)}</span>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div style={S.card}>
+              <div style={S.stitle}>Conditions</div>
+              <div style={{fontSize:11,color:"#3a5570",lineHeight:2.2}}>
+                {["Prix TTC — TVA 10 % rénovation","Devis valable 30 jours","Sources ADEME / CAPEB / FFB 2025","Acompte 30 % à la commande"].map(t=>(
+                  <div key={t} style={{display:"flex",gap:7}}><span style={{color:"#2a6fad",fontWeight:700}}>✓</span><span>{t}</span></div>
+                ))}
+                <div style={{display:"flex",gap:7}}><span style={{color:"#c0392b",fontWeight:700}}>!</span><span>Majorations possibles selon chantier</span></div>
+              </div>
+            </div>
+
+            {hasAides && (
+              <div style={{background:"#eaf5ee",border:"1px solid #a8d9b8",borderRadius:12,padding:"15px 17px"}}>
+                <div style={{fontWeight:600,color:"#1e6635",marginBottom:7,fontSize:13}}>💰 Aides disponibles</div>
+                <div style={{fontSize:11,color:"#2a7040",lineHeight:1.8}}>Ce devis contient des travaux éligibles :<br/><strong>MaPrimeRénov'</strong> · CEE · Éco-PTZ<br/><span style={{fontSize:10,opacity:0.7}}>→ france-renov.gouv.fr</span></div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab==="audit" && (
+        <div style={{maxWidth:800,margin:"0 auto",padding:"0 24px 32px"}}>
+          <div style={{background:"linear-gradient(135deg,#1a2e45,#1f3a56)",borderRadius:16,padding:"28px 26px 24px",marginTop:16,boxShadow:"0 6px 32px rgba(15,31,48,0.2)"}}>
+            <div style={{fontFamily:"Georgia,serif",fontSize:21,fontWeight:700,color:"#fff",marginBottom:10}}>Votre artisan vous a remis un devis ?</div>
+            <div style={{fontSize:13,color:"rgba(255,255,255,0.65)",lineHeight:1.8,marginBottom:26,maxWidth:560}}>
+              Déposez-le ici — RM Flash va le comparer aux <strong style={{color:"#fff"}}>règles de l'art</strong> du bâtiment et vous alerter si des postes importants sont absents ou insuffisamment décrits.
+            </div>
+
+            <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10,marginBottom:22}}>
+              {[
+                {label:"Analyse",titre:"1 devis",prix:"4,99",sub:"jusqu'à 8 pages",star:false},
+                {label:"Pack",titre:"3 devis",prix:"9,99",sub:"jusqu'à 8 p. chacun",star:false},
+                {label:"Pack",titre:"4 devis",prix:"12,99",sub:"jusqu'à 8 p. chacun",star:false},
+                {label:"Pack complet",titre:"5 devis",prix:"14,99",sub:"soit 3,00 € / devis",star:true},
+              ].map(({label,titre,prix,sub,star}) => (
+                <div key={titre} style={{background:star?"linear-gradient(145deg,rgba(42,111,173,0.5),rgba(25,65,120,0.55))":"rgba(255,255,255,0.06)",border:star?"2px solid rgba(120,180,255,0.4)":"1px solid rgba(255,255,255,0.11)",borderRadius:12,padding:"16px 12px 14px",textAlign:"center",position:"relative",cursor:"pointer"}}>
+                  {star && <div style={{position:"absolute",top:-11,left:"50%",transform:"translateX(-50%)",background:"linear-gradient(135deg,#c8922a,#dfa832)",borderRadius:20,padding:"3px 12px",fontSize:9,fontWeight:800,letterSpacing:"0.12em",textTransform:"uppercase",color:"#fff",whiteSpace:"nowrap"}}>⭐ Meilleure offre</div>}
+                  <div style={{fontSize:9,fontWeight:700,letterSpacing:"0.2em",textTransform:"uppercase",color:"rgba(255,255,255,0.38)",marginBottom:8,marginTop:star?6:0}}>{label}</div>
+                  <div style={{fontSize:13,fontWeight:600,color:"rgba(255,255,255,0.85)",marginBottom:3}}>{titre}</div>
+                  <div style={{fontSize:10,color:"rgba(255,255,255,0.35)",marginBottom:12}}>{sub}</div>
+                  <div style={{fontFamily:"Georgia,serif",fontSize:26,fontWeight:800,color:"#fff"}}>{prix}<span style={{fontSize:14,fontWeight:400,opacity:0.6}}> €</span></div>
+                  <div style={{marginTop:12,background:star?"linear-gradient(135deg,#c8922a,#dfa832)":"rgba(42,111,173,0.55)",borderRadius:7,padding:"7px 8px",fontSize:11,fontWeight:star?700:600,color:"#fff"}}>Choisir →</div>
+                </div>
+              ))}
+            </div>
+
+            {(auditStep==="idle"||auditStep==="error") && (
+              <div onClick={()=>fileInputRef.current?.click()}
+                onDragOver={(e)=>{e.preventDefault();setAuditDragging(true);}}
+                onDragLeave={()=>setAuditDragging(false)}
+                onDrop={(e)=>{e.preventDefault();setAuditDragging(false);handleAuditFile(e.dataTransfer.files[0]);}}
+                style={{border:`2px dashed ${auditDragging?"rgba(100,180,255,0.7)":"rgba(255,255,255,0.2)"}`,borderRadius:12,padding:"28px 20px",textAlign:"center",cursor:"pointer",background:auditDragging?"rgba(42,111,173,0.18)":"rgba(255,255,255,0.04)",transition:"all 0.2s",marginBottom:14}}>
+                <input ref={fileInputRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" style={{display:"none"}} onChange={e=>handleAuditFile(e.target.files[0])}/>
+                <div style={{fontSize:34,marginBottom:10,opacity:0.45}}>📂</div>
+                <div style={{fontSize:15,fontWeight:700,color:"rgba(255,255,255,0.8)",marginBottom:5}}>Glissez votre devis ici</div>
+                <div style={{fontSize:12,color:"rgba(255,255,255,0.35)"}}>ou cliquez pour choisir · PDF, JPG, PNG · max 10 Mo</div>
+              </div>
+            )}
+
+            {auditStep==="error" && <div style={{background:"rgba(176,48,48,0.25)",border:"1px solid rgba(240,100,100,0.3)",borderRadius:10,padding:"12px 16px",marginBottom:14,fontSize:12,color:"rgba(255,180,180,0.9)",lineHeight:1.7}}>⚠️ {auditError}</div>}
+
+            {auditStep==="ready" && (
+              <div style={{background:"rgba(255,255,255,0.07)",border:"1px solid rgba(255,255,255,0.14)",borderRadius:12,padding:"13px 16px",marginBottom:14,display:"flex",alignItems:"center",gap:12}}>
+                <div style={{fontSize:24}}>{auditFileType==="application/pdf"?"📄":"🖼️"}</div>
+                <div style={{flex:1}}>
+                  <div style={{fontWeight:700,fontSize:13,color:"#fff"}}>{auditFileName}</div>
+                  <div style={{fontSize:11,color:"rgba(255,255,255,0.4)",marginTop:2}}>{auditFileSize} — Prêt pour l'analyse</div>
+                </div>
+                <button onClick={lancerAudit} style={{background:"linear-gradient(135deg,#1e6635,#2a8a4a)",color:"#fff",border:"none",borderRadius:9,padding:"10px 18px",cursor:"pointer",fontSize:13,fontWeight:700,whiteSpace:"nowrap"}}>🔍 Lancer l'analyse</button>
+                <button onClick={resetAudit} style={{background:"none",border:"none",color:"rgba(255,255,255,0.3)",cursor:"pointer",fontSize:22,padding:4}}>×</button>
+              </div>
+            )}
+
+            {auditStep==="loading" && (
+              <div style={{background:"rgba(42,111,173,0.15)",border:"1px solid rgba(100,170,255,0.2)",borderRadius:12,padding:"22px 20px",textAlign:"center",marginBottom:14}}>
+                <div style={{fontSize:28,marginBottom:10}}>⏳</div>
+                <div style={{fontSize:14,fontWeight:600,color:"rgba(255,255,255,0.8)",marginBottom:4}}>{auditLoading}</div>
+                <div style={{fontSize:11,color:"rgba(255,255,255,0.35)"}}>Comparaison aux DTU et règles de l'art…</div>
+              </div>
+            )}
+
+            {auditStep==="result" && auditResult && (
+              <div>
+                <div style={{background:scBg,border:`1px solid ${scColor}40`,borderRadius:13,padding:"18px 20px",marginBottom:12,display:"flex",alignItems:"center",gap:16}}>
+                  <div style={{fontFamily:"Georgia,serif",fontSize:50,fontWeight:800,color:scColor,lineHeight:1,flexShrink:0}}>{sc}<span style={{fontSize:20,opacity:0.6}}>/10</span></div>
+                  <div>
+                    <div style={{fontSize:15,fontWeight:700,marginBottom:4,color:"#fff"}}>{sc>=8?"✅":sc>=5?"⚠️":"🚨"} {auditResult.score_comment}</div>
+                    <div style={{fontSize:12,color:"rgba(255,255,255,0.65)",lineHeight:1.7}}>{auditResult.synthese}</div>
+                  </div>
+                </div>
+                {auditResult.alertes?.length>0&&<div style={{background:"rgba(176,48,48,0.2)",borderLeft:"3px solid #f07070",borderRadius:10,padding:"13px 15px",marginBottom:10}}><div style={{fontWeight:700,color:"#f07070",marginBottom:7,fontSize:12}}>🚨 Alertes</div>{auditResult.alertes.map((a,i)=><div key={i} style={{fontSize:12,color:"rgba(255,200,200,0.85)",marginBottom:4,padding:"5px 10px",background:"rgba(255,255,255,0.04)",borderRadius:6}}>⚠️ {a}</div>)}</div>}
+                {auditResult.absents_critiques?.length>0&&<div style={{background:"rgba(176,48,48,0.15)",borderLeft:"3px solid #f07070",borderRadius:10,padding:"13px 15px",marginBottom:10}}><div style={{fontWeight:700,color:"#f07070",marginBottom:7,fontSize:12}}>❌ Postes obligatoires manquants ({auditResult.absents_critiques.length})</div>{auditResult.absents_critiques.map((p,i)=><div key={i} style={{fontSize:12,color:"rgba(255,200,200,0.8)",marginBottom:3,padding:"4px 10px"}}>✗ {p}</div>)}</div>}
+                {auditResult.partiels?.length>0&&<div style={{background:"rgba(200,146,42,0.15)",borderLeft:"3px solid #e0a830",borderRadius:10,padding:"13px 15px",marginBottom:10}}><div style={{fontWeight:700,color:"#e0a830",marginBottom:7,fontSize:12}}>⚡ Descriptions insuffisantes ({auditResult.partiels.length})</div>{auditResult.partiels.map((p,i)=><div key={i} style={{fontSize:12,color:"rgba(255,220,150,0.8)",marginBottom:6,padding:"7px 10px",background:"rgba(255,255,255,0.04)",borderRadius:6}}><strong style={{color:"rgba(255,230,180,0.9)"}}>{p.poste}</strong><br/><span style={{opacity:0.75}}>{p.detail}</span></div>)}</div>}
+                {auditResult.presents?.length>0&&<div style={{background:"rgba(30,102,53,0.2)",borderLeft:"3px solid #4ecf80",borderRadius:10,padding:"13px 15px",marginBottom:10}}><div style={{fontWeight:700,color:"#4ecf80",marginBottom:7,fontSize:12}}>✅ Éléments corrects ({auditResult.presents.length})</div>{auditResult.presents.map((p,i)=><div key={i} style={{fontSize:12,color:"rgba(150,230,180,0.8)",marginBottom:3,padding:"4px 10px"}}>✓ {p}</div>)}</div>}
+                <div style={{background:"rgba(255,255,255,0.05)",borderRadius:10,padding:"12px 15px",fontSize:11,color:"rgba(255,255,255,0.45)",lineHeight:1.8,marginBottom:14}}>
+                  📌 {sc<7?"Demandez à votre artisan de compléter son devis par écrit avant de signer.":"Devis globalement complet. Précisions recommandées sur les points partiels."}<br/>
+                  <span style={{opacity:0.5}}>Analyse DTU / CAPEB / FFB — RM Flash 2025</span>
+                </div>
+                <button onClick={resetAudit} style={{background:"rgba(255,255,255,0.08)",border:"1px solid rgba(255,255,255,0.15)",color:"rgba(255,255,255,0.6)",borderRadius:8,padding:"9px 16px",cursor:"pointer",fontSize:12}}>↩ Analyser un autre devis</button>
+              </div>
+            )}
+
+            {auditStep!=="result" && (
+              <div style={{display:"flex",gap:18,flexWrap:"wrap",borderTop:"1px solid rgba(255,255,255,0.08)",paddingTop:14,marginTop:10}}>
+                {["PDF & photos acceptés","Résultat en ~30 secondes","Basé sur les DTU","Analyse confidentielle"].map((t,i)=>(
+                  <div key={i} style={{display:"flex",alignItems:"center",gap:5,fontSize:11,color:"rgba(255,255,255,0.38)"}}><span style={{color:"#6ecf8a"}}>✓</span>{t}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<RMFlash/>);
+</script>
+</body>
+</html>
