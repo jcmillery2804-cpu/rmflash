@@ -23,6 +23,19 @@ const { useState, useRef, useCallback, useEffect } = React;
 
 
 // ═══════════════════════════════════════════════════
+// GESTION CLÉ API
+// ═══════════════════════════════════════════════════
+function getApiKey() {
+  return localStorage.getItem('rmflash_api_key') || '';
+}
+function setApiKey(key) {
+  localStorage.setItem('rmflash_api_key', key);
+}
+
+
+
+
+// ═══════════════════════════════════════════════════
 // BASE DE DONNÉES — 50 PRESTATIONS
 // ═══════════════════════════════════════════════════
 const DB = [
@@ -156,6 +169,35 @@ function parseCSV(text) {
 // ═══════════════════════════════════════════════════
 // COMPOSANT PRINCIPAL
 // ═══════════════════════════════════════════════════
+
+function ApiKeyModal({onSave}) {
+  const [key, setKey] = React.useState('');
+  return (
+    <div style={{position:'fixed',inset:0,background:'rgba(10,20,40,0.85)',zIndex:9999,display:'flex',alignItems:'center',justifyContent:'center'}}>
+      <div style={{background:'linear-gradient(135deg,#1a2e45,#1f3a56)',border:'1px solid rgba(255,255,255,0.12)',borderRadius:18,padding:'36px 32px',maxWidth:480,width:'90%'}}>
+        <div style={{fontFamily:'Georgia,serif',fontSize:22,fontWeight:700,color:'#fff',marginBottom:8}}>🔑 Clé API Claude</div>
+        <div style={{fontSize:13,color:'rgba(255,255,255,0.6)',lineHeight:1.7,marginBottom:24}}>
+          Pour utiliser RM Flash, tu as besoin de ta clé API Claude.<br/>
+          Elle est stockée uniquement sur ton navigateur et jamais partagée.<br/>
+          <span style={{color:'rgba(255,255,255,0.35)',fontSize:11}}>→ console.anthropic.com → API keys → Create Key</span>
+        </div>
+        <input 
+          type="password"
+          value={key}
+          onChange={e=>setKey(e.target.value)}
+          placeholder="sk-ant-api03-..."
+          style={{width:'100%',background:'rgba(255,255,255,0.08)',border:'1px solid rgba(255,255,255,0.2)',borderRadius:9,color:'#fff',padding:'12px 14px',fontSize:13,outline:'none',boxSizing:'border-box',marginBottom:14}}
+        />
+        <button 
+          onClick={()=>{if(key.startsWith('sk-ant')){setApiKey(key);onSave();}else{alert('Clé invalide. Elle doit commencer par sk-ant');}}}
+          style={{width:'100%',background:'linear-gradient(135deg,#2a6fad,#1a5a9a)',border:'none',borderRadius:10,color:'#fff',padding:'13px',cursor:'pointer',fontSize:14,fontWeight:700}}>
+          ✓ Enregistrer et continuer
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function RMFlash() {
   const [tab, setTab] = useState("devis");
   const [query, setQuery] = useState("");
@@ -266,7 +308,7 @@ Génère un JSON strict sans backtick avec exactement cette structure :
     try {
       const res = await fetch("https://api.anthropic.com/v1/messages", {
         method:"POST",
-        headers:{"Content-Type":"application/json","x-api-key":"sk-ant-api03-RigBfAqkMkXJXuf4GybJxaOKrmBKv02OKUw91DZPDvilaW-0dw5kNMlmtdKre5CambzKCb75hkHQDUGJySB1Ig-O7kL4Gaa","anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
+        headers:{"Content-Type":"application/json","x-api-key":getApiKey(),"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
         body: JSON.stringify({
           model:"claude-sonnet-4-20250514",
           max_tokens:1200,
@@ -300,7 +342,7 @@ Génère un JSON strict sans backtick avec exactement cette structure :
     try {
       const res = await fetch("https://api.anthropic.com/v1/messages", {
         method:"POST",
-        headers:{"Content-Type":"application/json","x-api-key":"sk-ant-api03-RigBfAqkMkXJXuf4GybJxaOKrmBKv02OKUw91DZPDvilaW-0dw5kNMlmtdKre5CambzKCb75hkHQDUGJySB1Ig-O7kL4Gaa","anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
+        headers:{"Content-Type":"application/json","x-api-key":getApiKey(),"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
         body: JSON.stringify({ model:"claude-sonnet-4-20250514", max_tokens:200,
           messages:[{ role:"user", content:`Tu es assistant RM Flash, devis bâtiment français. L'artisan a tapé : "${query}"\nPrestations trouvées :\n${list}\nRéponds UNIQUEMENT en JSON strict sans backtick :\n{"msg":"max 12 mots","tip":"conseil pro 15 mots ou null","warn":"alerte ou null"}` }]})
       });
@@ -918,8 +960,16 @@ Génère un JSON strict sans backtick avec exactement cette structure :
 }
 
 
+
+function App() {
+  const [hasKey, setHasKey] = React.useState(!!getApiKey());
+  if (!hasKey) return React.createElement(ApiKeyModal, {onSave: ()=>setHasKey(true)});
+  return React.createElement(RMFlash);
+}
+
 const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(React.createElement(RMFlash));
+root.render(React.createElement(App));
+
 </script>
 </body>
 </html>
