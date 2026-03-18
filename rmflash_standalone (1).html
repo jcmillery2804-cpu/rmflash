@@ -8,71 +8,19 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
 <style>
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{background:#eef2f7;font-family:'Segoe UI',system-ui,sans-serif}
-  input:focus{outline:2px solid #2a6fad;outline-offset:1px}
-  ::-webkit-scrollbar{width:6px}
-  ::-webkit-scrollbar-track{background:#eef2f7}
-  ::-webkit-scrollbar-thumb{background:#c8d8e8;border-radius:3px}
-
-  /* MODALE CLÉ API */
-  #api-overlay{position:fixed;inset:0;background:rgba(10,20,40,0.85);z-index:9999;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
-  #api-box{background:linear-gradient(135deg,#1a2e45,#1f3a56);border:1px solid rgba(255,255,255,0.12);border-radius:18px;padding:36px 32px;max-width:480px;width:90%;box-shadow:0 20px 60px rgba(0,0,0,0.5);color:#fff}
-  #api-box h2{font-family:Georgia,serif;font-size:22px;margin-bottom:8px}
-  #api-box p{font-size:13px;color:rgba(255,255,255,0.6);line-height:1.7;margin-bottom:20px}
-  #api-key-input{width:100%;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);border-radius:10px;color:#fff;padding:12px 14px;font-size:13px;font-family:monospace;margin-bottom:12px}
-  #api-key-input:focus{outline:none;border-color:rgba(100,180,255,0.5);background:rgba(255,255,255,0.12)}
-  #api-key-input::placeholder{color:rgba(255,255,255,0.25)}
-  #api-btn{width:100%;background:linear-gradient(135deg,#2a6fad,#1e5a9a);border:none;border-radius:10px;color:#fff;padding:13px;font-size:14px;font-weight:700;cursor:pointer}
-  #api-btn:hover{background:linear-gradient(135deg,#3080c0,#2a6fad)}
-  #api-note{font-size:11px;color:rgba(255,255,255,0.3);text-align:center;margin-top:10px;line-height:1.6}
-  #api-error{font-size:12px;color:#f07070;margin-bottom:10px;display:none}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#eef2f7;font-family:'Segoe UI',system-ui,sans-serif}
+input:focus{outline:2px solid #2a6fad;outline-offset:1px}
+::-webkit-scrollbar{width:6px}
+::-webkit-scrollbar-track{background:#eef2f7}
+::-webkit-scrollbar-thumb{background:#c8d8e8;border-radius:3px}
 </style>
 </head>
 <body>
-
-<!-- MODALE CLÉ API -->
-<div id="api-overlay">
-  <div id="api-box">
-    <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px">
-      <div style="background:#2a6fad;border-radius:8px;width:38px;height:38px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex-shrink:0">RM</div>
-      <div>
-        <h2>RM Flash</h2>
-        <div style="font-size:10px;color:rgba(255,255,255,0.35);letter-spacing:0.2em;text-transform:uppercase">Générateur de devis</div>
-      </div>
-    </div>
-    <p>Pour activer l'analyse IA et l'audit de devis, entrez votre clé API Anthropic.<br/>Elle est stockée uniquement dans votre navigateur.</p>
-    <div id="api-error">❌ Clé invalide — vérifiez qu'elle commence par <code>sk-ant-</code></div>
-    <input id="api-key-input" type="password" placeholder="sk-ant-api03-…" autocomplete="off"/>
-    <button id="api-btn" onclick="validerCle()">✦ Activer RM Flash →</button>
-    <div id="api-note">
-      🔒 Votre clé n'est jamais envoyée à nos serveurs<br/>
-      Obtenez votre clé sur <strong>console.anthropic.com</strong>
-    </div>
-  </div>
-</div>
-
 <div id="root"></div>
-
-<script>
-function validerCle(){
-  const k=document.getElementById('api-key-input').value.trim();
-  if(!k.startsWith('sk-ant-')&&!k.startsWith('sk-')){
-    document.getElementById('api-error').style.display='block';return;
-  }
-  localStorage.setItem('rm_flash_key',k);
-  document.getElementById('api-overlay').style.display='none';
-  window.ANTHROPIC_KEY=k;
-}
-// Vérifier si clé déjà stockée
-window.addEventListener('DOMContentLoaded',()=>{
-  const k=localStorage.getItem('rm_flash_key');
-  if(k){window.ANTHROPIC_KEY=k;document.getElementById('api-overlay').style.display='none';}
-});
-</script>
-
 <script type="text/babel">
-const { useState, useRef, useCallback } = React;
+const { useState, useRef, useCallback, useEffect } = React;
+
 
 // ═══════════════════════════════════════════════════
 // BASE DE DONNÉES — 50 PRESTATIONS
@@ -148,6 +96,30 @@ const REGLES = {
 };
 const CATS_AUDIT = Object.keys(REGLES);
 
+// ═══════════════════════════════════════════════════
+// DONNÉES REELS — GÉNÉRATEUR
+// ═══════════════════════════════════════════════════
+const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTdEZpaXQoqvOQj7DfC7AlrZ3KVGSrT87OTmcljZGMhV_WQhjPdq0FXQSgtM2L8r5-rB680uoojoiWs/pub?gid=344358320&single=true&output=csv";
+
+const REELS_CONFIG = [
+  { id:"REEL 1", nom:"Particulier Urgent", rail:"A", emoji:"⚡", situation:"A1 — Fuite d'eau / urgence", couleur:"#E8417B" },
+  { id:"REEL 2", nom:"Particulier Projet", rail:"B", emoji:"📊", situation:"B2 — Simulation aides MaPrimeRénov'", couleur:"#1B4F8A" },
+  { id:"REEL 3", nom:"Audit Devis", rail:"B", emoji:"🔍", situation:"B1 — Audit de devis artisan", couleur:"#1B4F8A" },
+  { id:"REEL 4", nom:"Artisan Acquisition", rail:"C", emoji:"🔧", situation:"C1 — Stop prospection à froid", couleur:"#B45309" },
+  { id:"REEL 5", nom:"Artisan Certification", rail:"C", emoji:"⭐", situation:"C2 — Valorisation certifications RGE", couleur:"#B45309" },
+  { id:"REEL 6", nom:"Brand Explainer", rail:"-", emoji:"🎬", situation:"Transverse — Brand explainer", couleur:"#0D2645" },
+];
+
+const SEMAINES = [
+  { id:"S1", label:"S1 — 17 mars 2026", saison:"Fin d'hiver, reprise progressive des chantiers, nuits encore froides" },
+  { id:"S2", label:"S2 — 24 mars 2026", saison:"Début printemps, saturation des artisans, forte demande" },
+  { id:"S3", label:"S3 — 31 mars 2026", saison:"Semaine de Pâques, jours fériés, artisans absents" },
+  { id:"S4", label:"S4 — 7 avril 2026", saison:"Printemps actif, sinistres post-pluies, forte activité" },
+];
+
+// ═══════════════════════════════════════════════════
+// UTILITAIRES
+// ═══════════════════════════════════════════════════
 const fmt = (n) => new Intl.NumberFormat("fr-FR").format(Math.round(n)) + " €";
 const devisNum = "DEV-" + Date.now().toString().slice(-6);
 const devisDate = new Date().toLocaleDateString("fr-FR", { day:"2-digit", month:"long", year:"numeric" });
@@ -169,26 +141,21 @@ function searchDB(q) {
   }).filter(i => i.sc > 0).sort((a,b) => b.sc - a.sc).slice(0, 5);
 }
 
-// Appel API Anthropic direct (sans serveur)
-async function callClaude(messages, max_tokens=200, beta=false) {
-  const key = window.ANTHROPIC_KEY || localStorage.getItem('rm_flash_key') || '';
-  const headers = {
-    "Content-Type": "application/json",
-    "x-api-key": key,
-    "anthropic-version": "2023-06-01",
-    "anthropic-dangerous-direct-browser-access": "true"
-  };
-  if (beta) headers["anthropic-beta"] = "pdfs-2024-09-25";
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ model:"claude-sonnet-4-20250514", max_tokens, messages })
-  });
-  const d = await res.json();
-  if (!res.ok) throw new Error(d?.error?.message || "Erreur API " + res.status);
-  return d;
+function parseCSV(text) {
+  const lines = text.trim().split("\n");
+  if (lines.length < 2) return [];
+  const headers = lines[0].split(",").map(h => h.trim().replace(/"/g,""));
+  return lines.slice(1).map(line => {
+    const vals = line.split(",").map(v => v.trim().replace(/"/g,""));
+    const obj = {};
+    headers.forEach((h, i) => { obj[h] = vals[i] || ""; });
+    return obj;
+  }).filter(r => r["ID REEL"] && r["ID REEL"].trim());
 }
 
+// ═══════════════════════════════════════════════════
+// COMPOSANT PRINCIPAL
+// ═══════════════════════════════════════════════════
 function RMFlash() {
   const [tab, setTab] = useState("devis");
   const [query, setQuery] = useState("");
@@ -200,6 +167,7 @@ function RMFlash() {
   const [aiBubble, setAiBubble] = useState(null);
   const [aiLoading, setAiLoading] = useState(false);
 
+  // Audit
   const [auditStep, setAuditStep] = useState("idle");
   const [auditFile, setAuditFile] = useState(null);
   const [auditFileName, setAuditFileName] = useState("");
@@ -211,23 +179,139 @@ function RMFlash() {
   const [auditError, setAuditError] = useState("");
   const fileInputRef = useRef();
 
-  const handleSearch = (val) => {
-    setQuery(val); setAiBubble(null); setSuggestions(searchDB(val));
+  // Générateur Reels
+  const [reelData, setReelData] = useState([]);
+  const [reelLoading, setReelLoading] = useState(false);
+  const [reelError, setReelError] = useState("");
+  const [selectedReel, setSelectedReel] = useState("REEL 1");
+  const [selectedSemaine, setSelectedSemaine] = useState("S1");
+  const [genLoading, setGenLoading] = useState(false);
+  const [genResult, setGenResult] = useState(null);
+  const [copied, setCopied] = useState("");
+
+  // ── Chargement Sheet au démarrage de l'onglet reels ──
+  useEffect(() => {
+    if (tab === "reels" && reelData.length === 0) {
+      chargerSheet();
+    }
+  }, [tab]);
+
+  const chargerSheet = async () => {
+    setReelLoading(true);
+    setReelError("");
+    try {
+      const res = await fetch(SHEET_CSV_URL);
+      if (!res.ok) throw new Error("Impossible de lire le tableau");
+      const text = await res.text();
+      const parsed = parseCSV(text);
+      setReelData(parsed);
+    } catch(e) {
+      setReelError("Erreur de chargement du tableau Google Sheets. Vérifiez que le document est bien publié sur le web.");
+    }
+    setReelLoading(false);
   };
 
+  const copier = (texte, id) => {
+    navigator.clipboard.writeText(texte).then(() => {
+      setCopied(id);
+      setTimeout(() => setCopied(""), 2000);
+    });
+  };
+
+  // ── Génération IA du contenu Reel ──
+  const genererReel = async () => {
+    const reelConfig = REELS_CONFIG.find(r => r.id === selectedReel);
+    const semaineConfig = SEMAINES.find(s => s.id === selectedSemaine);
+    const perfData = reelData.find(r => r["ID REEL"] === selectedReel);
+    if (!reelConfig || !semaineConfig) return;
+
+    setGenLoading(true);
+    setGenResult(null);
+
+    const perfTexte = perfData
+      ? `Performances enregistrées pour ce Reel :
+- Arrêt scroll : ${perfData["ARRÊT SCROLL (2s)"] || "non renseigné"}
+- Rétention : ${perfData["RÉTENTION (+50%)"] || "non renseigné"}%
+- Partages : ${perfData["PARTAGES"] || "non renseigné"}
+- Enregistrements : ${perfData["ENREGISTREMENTS"] || "non renseigné"}
+- Clics profil/bio : ${perfData["CLICS PROFIL / BIO"] || "non renseigné"}`
+      : "Aucune performance enregistrée — première semaine de diffusion.";
+
+    const prompt = `Tu es expert en Social Ads B2B/B2C pour RM FLASH, une Fintech basée à Nancy qui connecte particuliers et artisans autour de la rénovation (mécanique de swipe, mobile-first).
+
+REEL À GÉNÉRER : ${reelConfig.id} — ${reelConfig.nom}
+RAIL : ${reelConfig.rail} | SITUATION : ${reelConfig.situation}
+SEMAINE : ${semaineConfig.label}
+CONTEXTE SAISONNIER : ${semaineConfig.saison}
+
+${perfTexte}
+
+PALETTE COULEURS : bleu #1B4F8A · rose #E8417B · navy #0D2645
+FORMAT VIDÉO : 9:16 vertical · 20-22 secondes · 1 plan toutes les 3-4s
+
+Génère un JSON strict sans backtick avec exactement cette structure :
+{
+  "hook_ecran": "phrase choc 8 mots max pour stopper le scroll en 2s",
+  "voix_off": "texte complet de la voix off à enregistrer en postprod, 3-4 phrases percutantes",
+  "sequence": ["0-2s : description plan 1", "2-6s : description plan 2", "6-12s : description plan 3", "12-18s : description plan 4", "18-22s : CTA final"],
+  "caption_instagram": "caption complète prête à copier-coller pour Instagram avec emojis et hashtags RM Flash Nancy",
+  "caption_tiktok": "caption courte adaptée au style TikTok avec emojis et 3 hashtags max",
+  "cta": "texte exact du CTA final",
+  "miniature_a": "description visuelle miniature option A (visage/émotion)",
+  "miniature_b": "description visuelle miniature option B (interface RM Flash)",
+  "alerte_veo": "ce que Veo NE doit PAS générer et ce qui doit aller en postprod",
+  "conseil_semaine": "1 conseil spécifique lié au contexte saisonnier de cette semaine"
+}`;
+
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({
+          model:"claude-sonnet-4-20250514",
+          max_tokens:1200,
+          messages:[{ role:"user", content:prompt }]
+        })
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d?.error?.message || "Erreur API");
+      let raw = (d.content?.[0]?.text || "").replace(/```json|```/gi,"").trim();
+      const json = JSON.parse(raw.substring(raw.indexOf("{"), raw.lastIndexOf("}")+1));
+      setGenResult(json);
+    } catch(e) {
+      setGenResult({ erreur: "Erreur de génération : " + e.message });
+    }
+    setGenLoading(false);
+  };
+
+  // ── Recherche ──
+  const handleSearch = (val) => {
+    setQuery(val);
+    setAiBubble(null);
+    setSuggestions(searchDB(val));
+  };
+
+  // ── Analyse IA ──
   const analyseIA = async () => {
     const suggs = searchDB(query);
     if (!query.trim() || !suggs.length) return;
     setAiLoading(true);
     const list = suggs.slice(0,3).map(s => `• ${s.prestation} (${s.unite}) — médian : ${s.median}€`).join("\n");
     try {
-      const d = await callClaude([{ role:"user", content:`Tu es assistant RM Flash, devis bâtiment français. L'artisan a tapé : "${query}"\nPrestations trouvées :\n${list}\nRéponds UNIQUEMENT en JSON strict sans backtick :\n{"msg":"max 12 mots","tip":"conseil pro 15 mots ou null","warn":"alerte ou null"}` }], 200);
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ model:"claude-sonnet-4-20250514", max_tokens:200,
+          messages:[{ role:"user", content:`Tu es assistant RM Flash, devis bâtiment français. L'artisan a tapé : "${query}"\nPrestations trouvées :\n${list}\nRéponds UNIQUEMENT en JSON strict sans backtick :\n{"msg":"max 12 mots","tip":"conseil pro 15 mots ou null","warn":"alerte ou null"}` }]})
+      });
+      const d = await res.json();
       const j = JSON.parse(d.content?.[0]?.text || "{}");
       setAiBubble(j);
     } catch(e) { console.error(e); }
     setAiLoading(false);
   };
 
+  // ── Lignes devis ──
   const addLine = (id) => {
     const item = DB.find(d => d.id === id);
     if (!item || lines.find(l => l.id === id)) return;
@@ -242,6 +326,7 @@ function RMFlash() {
   const tva = ttc-ht;
   const hasAides = lines.some(l => ["Isolation","Chauffage","Fenêtres"].includes(l.cat));
 
+  // ── Audit fichier ──
   const handleAuditFile = useCallback((file) => {
     if (!file) return;
     const allowed = ["application/pdf","image/jpeg","image/jpg","image/png","image/webp"];
@@ -266,7 +351,13 @@ function RMFlash() {
       : { type:"image",    source:{ type:"base64", media_type:auditFileType, data:auditFile } };
     try {
       setAuditLoading("Étape 1/2 — Lecture du devis…");
-      const d1 = await callClaude([{ role:"user", content:[fb, { type:"text", text:`Lis ce devis. Identifie les types de travaux parmi : ${CATS_AUDIT.join(", ")}. Réponds UNIQUEMENT avec les noms exacts séparés par des virgules.` }]}], 100, true);
+      const r1 = await fetch("https://api.anthropic.com/v1/messages", {
+        method:"POST", headers:{"Content-Type":"application/json","anthropic-beta":"pdfs-2024-09-25"},
+        body: JSON.stringify({ model:"claude-sonnet-4-20250514", max_tokens:100,
+          messages:[{ role:"user", content:[fb, { type:"text", text:`Lis ce devis. Identifie les types de travaux parmi : ${CATS_AUDIT.join(", ")}. Réponds UNIQUEMENT avec les noms exacts séparés par des virgules.` }]}]})
+      });
+      const d1 = await r1.json();
+      if (!r1.ok) throw new Error(d1?.error?.message || "Erreur API "+r1.status);
       const catsText = (d1.content||[]).filter(b=>b.type==="text").map(b=>b.text).join("").trim();
       const detected = catsText.split(",").map(c=>c.trim()).filter(c=>CATS_AUDIT.includes(c));
       const cats = detected.length ? detected : ["Isolation"];
@@ -274,9 +365,15 @@ function RMFlash() {
       setAuditLoading("Étape 2/2 — Analyse règles de l'art…");
       let regles = "";
       cats.forEach(cat => { const r=REGLES[cat]; if(r){ regles+=`\n=== ${cat.toUpperCase()} ===\n`; r.forEach((p,i)=>regles+=`${i+1}. ${p}\n`); }});
-      const d2 = await callClaude([{ role:"user", content:[fb, { type:"text",
-        text:`Tu es expert bâtiment français (DTU, NF, CAPEB, FFB). Analyse ce devis (${cats.join(", ")}) :\n${regles}\nRÉPONDS UNIQUEMENT en JSON sans backtick :\n{"score":7,"score_comment":"...","presents":["..."],"partiels":[{"poste":"...","detail":"..."}],"absents_critiques":["..."],"alertes":["..."],"synthese":"..."}`
-      }]}], 3000, true);
+      const r2 = await fetch("https://api.anthropic.com/v1/messages", {
+        method:"POST", headers:{"Content-Type":"application/json","anthropic-beta":"pdfs-2024-09-25"},
+        body: JSON.stringify({ model:"claude-sonnet-4-20250514", max_tokens:3000,
+          messages:[{ role:"user", content:[fb, { type:"text",
+            text:`Tu es expert bâtiment français (DTU, NF, CAPEB, FFB). Analyse ce devis (${cats.join(", ")}) :\n${regles}\nRÉPONDS UNIQUEMENT en JSON sans backtick :\n{"score":7,"score_comment":"...","presents":["..."],"partiels":[{"poste":"...","detail":"..."}],"absents_critiques":["..."],"alertes":["..."],"synthese":"..."}`
+          }]}]})
+      });
+      const d2 = await r2.json();
+      if (!r2.ok) throw new Error(d2?.error?.message || "Erreur API "+r2.status);
       let raw = (d2.content||[]).filter(b=>b.type==="text").map(b=>b.text).join("").trim().replace(/```json|```/gi,"").trim();
       const json = JSON.parse(raw.substring(raw.indexOf("{"), raw.lastIndexOf("}")+1));
       setAuditResult(json); setAuditStep("result");
@@ -289,6 +386,7 @@ function RMFlash() {
   const scColor = sc>=8?"#4ecf80":sc>=5?"#e0a830":"#f07070";
   const scBg    = sc>=8?"rgba(30,102,53,0.3)":sc>=5?"rgba(200,146,42,0.22)":"rgba(176,48,48,0.25)";
 
+  // ── STYLES ──
   const S = {
     wrap:{ background:"#eef2f7", minHeight:"100vh", fontFamily:"'Segoe UI',system-ui,sans-serif", fontSize:14, color:"#0f1f30" },
     header:{ background:"linear-gradient(135deg,#1a2e45,#1f3a56)", padding:"0 24px", height:56, display:"flex", alignItems:"center", justifyContent:"space-between", boxShadow:"0 3px 20px rgba(0,0,0,0.22)" },
@@ -303,16 +401,13 @@ function RMFlash() {
     stitle:{ fontSize:10, fontWeight:700, letterSpacing:"0.2em", textTransform:"uppercase", color:"#7a98b4", marginBottom:12 },
   };
 
-  // Bouton changer de clé
-  const changerCle = () => {
-    localStorage.removeItem('rm_flash_key');
-    window.ANTHROPIC_KEY = '';
-    document.getElementById('api-key-input').value = '';
-    document.getElementById('api-overlay').style.display = 'flex';
-  };
+  const reelCourant = REELS_CONFIG.find(r => r.id === selectedReel);
+  const semaineCourante = SEMAINES.find(s => s.id === selectedSemaine);
+  const perfCourante = reelData.find(r => r["ID REEL"] === selectedReel);
 
   return (
     <div style={S.wrap}>
+      {/* HEADER */}
       <div style={S.header}>
         <div style={{display:"flex",alignItems:"center",gap:12}}>
           <div style={{background:"#2a6fad",borderRadius:8,width:34,height:34,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,color:"#fff",fontSize:13}}>RM</div>
@@ -324,12 +419,12 @@ function RMFlash() {
         <div style={{display:"flex",alignItems:"center",gap:12}}>
           <span style={{fontFamily:"monospace",fontSize:11,color:"rgba(200,220,255,0.8)"}}>{devisNum}</span>
           <span style={{fontSize:11,color:"rgba(255,255,255,0.35)"}}>{devisDate}</span>
-          <button onClick={changerCle} style={{background:"rgba(255,255,255,0.07)",border:"1px solid rgba(255,255,255,0.15)",color:"rgba(255,255,255,0.45)",borderRadius:6,padding:"5px 10px",cursor:"pointer",fontSize:10}}>🔑 Clé API</button>
         </div>
       </div>
 
+      {/* ONGLETS */}
       <div style={S.tabs}>
-        {[["devis","📋 Générateur de devis"],["audit","🔍 Audit devis artisan"]].map(([key,label]) => (
+        {[["devis","📋 Générateur de devis"],["audit","🔍 Audit devis artisan"],["reels","🎬 Générateur Reels"]].map(([key,label]) => (
           <button key={key} onClick={()=>setTab(key)} style={{...S.tab,
             background: tab===key?"#f6f9fc":"transparent",
             color: tab===key?"#2a6fad":"#7a98b4",
@@ -338,6 +433,7 @@ function RMFlash() {
         ))}
       </div>
 
+      {/* ══ ONGLET DEVIS ══ */}
       {tab==="devis" && (
         <div style={S.layout}>
           <div>
@@ -500,6 +596,7 @@ function RMFlash() {
         </div>
       )}
 
+      {/* ══ ONGLET AUDIT ══ */}
       {tab==="audit" && (
         <div style={{maxWidth:800,margin:"0 auto",padding:"0 24px 32px"}}>
           <div style={{background:"linear-gradient(135deg,#1a2e45,#1f3a56)",borderRadius:16,padding:"28px 26px 24px",marginTop:16,boxShadow:"0 6px 32px rgba(15,31,48,0.2)"}}>
@@ -507,7 +604,6 @@ function RMFlash() {
             <div style={{fontSize:13,color:"rgba(255,255,255,0.65)",lineHeight:1.8,marginBottom:26,maxWidth:560}}>
               Déposez-le ici — RM Flash va le comparer aux <strong style={{color:"#fff"}}>règles de l'art</strong> du bâtiment et vous alerter si des postes importants sont absents ou insuffisamment décrits.
             </div>
-
             <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10,marginBottom:22}}>
               {[
                 {label:"Analyse",titre:"1 devis",prix:"4,99",sub:"jusqu'à 8 pages",star:false},
@@ -592,11 +688,238 @@ function RMFlash() {
           </div>
         </div>
       )}
+
+      {/* ══ ONGLET GÉNÉRATEUR REELS ══ */}
+      {tab==="reels" && (
+        <div style={{maxWidth:900,margin:"0 auto",padding:"0 24px 32px"}}>
+
+          {/* BANDEAU TITRE */}
+          <div style={{background:"linear-gradient(135deg,#0D2645,#1B4F8A)",borderRadius:16,padding:"24px 28px",marginTop:16,marginBottom:16,boxShadow:"0 6px 32px rgba(15,31,48,0.2)"}}>
+            <div style={{fontFamily:"Georgia,serif",fontSize:22,fontWeight:700,color:"#fff",marginBottom:6}}>🎬 Générateur Reels RM Flash</div>
+            <div style={{fontSize:13,color:"rgba(255,255,255,0.6)",lineHeight:1.7}}>
+              Sélectionne un Reel et une semaine — Claude génère automatiquement le hook, la voix off, les captions Instagram et TikTok, adaptés à tes performances réelles.
+            </div>
+          </div>
+
+          {/* CHARGEMENT SHEET */}
+          {reelLoading && (
+            <div style={{background:"#f6f9fc",border:"1px solid #dde6f0",borderRadius:12,padding:"20px",textAlign:"center",marginBottom:16}}>
+              <div style={{fontSize:24,marginBottom:8}}>⏳</div>
+              <div style={{fontSize:13,color:"#7a98b4"}}>Chargement de tes performances depuis Google Sheets…</div>
+            </div>
+          )}
+
+          {reelError && (
+            <div style={{background:"#fdf0f0",border:"1px solid #f0aaaa",borderRadius:12,padding:"16px",marginBottom:16,fontSize:13,color:"#b03030"}}>
+              ⚠️ {reelError}
+              <button onClick={chargerSheet} style={{marginLeft:12,background:"#b03030",color:"#fff",border:"none",borderRadius:6,padding:"5px 12px",cursor:"pointer",fontSize:12}}>Réessayer</button>
+            </div>
+          )}
+
+          {/* TABLEAU PERFORMANCES */}
+          {reelData.length > 0 && (
+            <div style={S.card}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+                <div style={S.stitle}>📊 Tes performances — Google Sheets</div>
+                <button onClick={chargerSheet} style={{background:"none",border:"1px solid #dde6f0",borderRadius:6,padding:"4px 10px",cursor:"pointer",fontSize:11,color:"#7a98b4"}}>↺ Actualiser</button>
+              </div>
+              <div style={{overflowX:"auto"}}>
+                <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+                  <thead>
+                    <tr style={{background:"#eef2f7"}}>
+                      {["Reel","Concept","Rail","Scroll","Rétention","Partages","Enreg.","Clics"].map(h => (
+                        <th key={h} style={{padding:"8px 10px",textAlign:"left",fontWeight:700,color:"#7a98b4",fontSize:10,letterSpacing:"0.1em",textTransform:"uppercase",borderBottom:"1px solid #dde6f0"}}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reelData.map((r, i) => {
+                      const cfg = REELS_CONFIG.find(c => c.id === r["ID REEL"]);
+                      const retention = parseFloat(r["RÉTENTION (+50%)"] || 0);
+                      const retOk = retention >= 50;
+                      return (
+                        <tr key={i} style={{borderBottom:"1px solid #eef2f7",background:selectedReel===r["ID REEL"]?"#e8f1fa":"transparent",cursor:"pointer"}}
+                          onClick={()=>setSelectedReel(r["ID REEL"])}>
+                          <td style={{padding:"8px 10px",fontWeight:700,color:cfg?.couleur||"#2a6fad"}}>{r["ID REEL"]}</td>
+                          <td style={{padding:"8px 10px"}}>{cfg?.emoji} {r["NOM DU CONCEPT"]}</td>
+                          <td style={{padding:"8px 10px"}}><span style={{background:cfg?.couleur+"20",color:cfg?.couleur,borderRadius:4,padding:"2px 6px",fontWeight:700,fontSize:10}}>Rail {r["RAIL"] || cfg?.rail}</span></td>
+                          <td style={{padding:"8px 10px",fontFamily:"monospace"}}>{r["ARRÊT SCROLL (2s)"] || "—"}</td>
+                          <td style={{padding:"8px 10px"}}>
+                            <span style={{color:retOk?"#1e6635":"#b03030",fontWeight:700,fontFamily:"monospace"}}>
+                              {r["RÉTENTION (+50%)"] ? r["RÉTENTION (+50%)"]+"%" : "—"}
+                            </span>
+                            {r["RÉTENTION (+50%)"] && <span style={{fontSize:10,marginLeft:4}}>{retOk?"✅":"⚠️"}</span>}
+                          </td>
+                          <td style={{padding:"8px 10px",fontFamily:"monospace"}}>{r["PARTAGES"] || "—"}</td>
+                          <td style={{padding:"8px 10px",fontFamily:"monospace"}}>{r["ENREGISTREMENTS"] || "—"}</td>
+                          <td style={{padding:"8px 10px",fontFamily:"monospace"}}>{r["CLICS PROFIL / BIO"] || "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <div style={{fontSize:11,color:"#7a98b4",marginTop:10}}>💡 Clique sur une ligne pour sélectionner ce Reel · Rétention cible : 50%+</div>
+            </div>
+          )}
+
+          {/* SÉLECTEURS */}
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14,marginBottom:14}}>
+            <div style={S.card}>
+              <div style={S.stitle}>Quel Reel générer ?</div>
+              <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                {REELS_CONFIG.map(r => (
+                  <div key={r.id} onClick={()=>setSelectedReel(r.id)}
+                    style={{padding:"10px 14px",borderRadius:10,border:`2px solid ${selectedReel===r.id?r.couleur:"#dde6f0"}`,background:selectedReel===r.id?r.couleur+"12":"#f6f9fc",cursor:"pointer",display:"flex",alignItems:"center",gap:10,transition:"all 0.15s"}}>
+                    <span style={{fontSize:18}}>{r.emoji}</span>
+                    <div>
+                      <div style={{fontWeight:700,fontSize:12,color:selectedReel===r.id?r.couleur:"#0f1f30"}}>{r.id} — {r.nom}</div>
+                      <div style={{fontSize:10,color:"#7a98b4",marginTop:2}}>{r.situation}</div>
+                    </div>
+                    {selectedReel===r.id && <span style={{marginLeft:"auto",color:r.couleur,fontWeight:700,fontSize:12}}>✓</span>}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div style={{display:"flex",flexDirection:"column",gap:14}}>
+              <div style={S.card}>
+                <div style={S.stitle}>Quelle semaine ?</div>
+                <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                  {SEMAINES.map(s => (
+                    <div key={s.id} onClick={()=>setSelectedSemaine(s.id)}
+                      style={{padding:"10px 14px",borderRadius:10,border:`2px solid ${selectedSemaine===s.id?"#2a6fad":"#dde6f0"}`,background:selectedSemaine===s.id?"#e8f1fa":"#f6f9fc",cursor:"pointer",transition:"all 0.15s"}}>
+                      <div style={{fontWeight:700,fontSize:12,color:selectedSemaine===s.id?"#2a6fad":"#0f1f30"}}>{s.label}</div>
+                      <div style={{fontSize:10,color:"#7a98b4",marginTop:3,fontStyle:"italic"}}>{s.saison}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* RÉSUMÉ SÉLECTION */}
+              {reelCourant && semaineCourante && (
+                <div style={{background:"linear-gradient(135deg,#0D2645,#1B4F8A)",borderRadius:12,padding:"16px"}}>
+                  <div style={{fontSize:10,fontWeight:700,letterSpacing:"0.2em",textTransform:"uppercase",color:"rgba(255,255,255,0.4)",marginBottom:8}}>Sélection en cours</div>
+                  <div style={{fontSize:15,fontWeight:700,color:"#fff",marginBottom:4}}>{reelCourant.emoji} {reelCourant.id} — {reelCourant.nom}</div>
+                  <div style={{fontSize:12,color:"rgba(255,255,255,0.6)",marginBottom:4}}>{semaineCourante.label}</div>
+                  {perfCourante && perfCourante["RÉTENTION (+50%)"] && (
+                    <div style={{fontSize:11,color:"rgba(255,255,255,0.5)",marginBottom:12}}>
+                      Rétention actuelle : <strong style={{color:parseFloat(perfCourante["RÉTENTION (+50%)"])>=50?"#4ecf80":"#f07070"}}>{perfCourante["RÉTENTION (+50%)"]}%</strong>
+                    </div>
+                  )}
+                  <button onClick={genererReel} disabled={genLoading}
+                    style={{width:"100%",background:"linear-gradient(135deg,#E8417B,#c0305a)",border:"none",borderRadius:10,color:"#fff",padding:"13px",cursor:genLoading?"not-allowed":"pointer",fontSize:14,fontWeight:700,opacity:genLoading?0.7:1}}>
+                    {genLoading?"✦ Génération en cours…":"✦ Générer ce Reel"}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* RÉSULTATS GÉNÉRATION */}
+          {genResult && !genResult.erreur && (
+            <div style={{display:"flex",flexDirection:"column",gap:14}}>
+
+              {/* HOOK + VOIX OFF */}
+              <div style={{background:"linear-gradient(135deg,#1a2e45,#1f3a56)",borderRadius:14,padding:"22px 24px"}}>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16}}>
+                  <div>
+                    <div style={{fontSize:10,fontWeight:700,letterSpacing:"0.2em",textTransform:"uppercase",color:"#E8417B",marginBottom:10}}>🎣 Hook écran (0-2s)</div>
+                    <div style={{fontFamily:"Georgia,serif",fontSize:18,fontWeight:700,color:"#fff",lineHeight:1.4,marginBottom:12}}>"{genResult.hook_ecran}"</div>
+                    <button onClick={()=>copier(genResult.hook_ecran,"hook")} style={{background:"rgba(232,65,123,0.2)",border:"1px solid rgba(232,65,123,0.4)",borderRadius:7,padding:"6px 14px",cursor:"pointer",fontSize:11,color:"#E8417B",fontWeight:600}}>
+                      {copied==="hook"?"✓ Copié !":"📋 Copier le hook"}
+                    </button>
+                  </div>
+                  <div>
+                    <div style={{fontSize:10,fontWeight:700,letterSpacing:"0.2em",textTransform:"uppercase",color:"rgba(255,255,255,0.4)",marginBottom:10}}>🎙️ Voix off (postprod)</div>
+                    <div style={{fontSize:13,color:"rgba(255,255,255,0.8)",lineHeight:1.7,fontStyle:"italic",marginBottom:12}}>"{genResult.voix_off}"</div>
+                    <button onClick={()=>copier(genResult.voix_off,"voix")} style={{background:"rgba(255,255,255,0.08)",border:"1px solid rgba(255,255,255,0.15)",borderRadius:7,padding:"6px 14px",cursor:"pointer",fontSize:11,color:"rgba(255,255,255,0.6)",fontWeight:600}}>
+                      {copied==="voix"?"✓ Copié !":"📋 Copier la voix off"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* SÉQUENCE PLANS */}
+              <div style={S.card}>
+                <div style={S.stitle}>🎬 Séquence plans — prompt Veo</div>
+                {genResult.sequence?.map((plan, i) => (
+                  <div key={i} style={{display:"flex",gap:12,alignItems:"flex-start",padding:"10px 0",borderBottom:i<genResult.sequence.length-1?"1px solid #eef2f7":"none"}}>
+                    <div style={{background:"#1B4F8A",color:"#fff",borderRadius:6,padding:"3px 8px",fontSize:10,fontWeight:700,whiteSpace:"nowrap",marginTop:2}}>Plan {i+1}</div>
+                    <div style={{fontSize:13,color:"#3a5570",lineHeight:1.6}}>{plan}</div>
+                  </div>
+                ))}
+                <button onClick={()=>copier(genResult.sequence?.join("\n"),"seq")} style={{...S.btnMain,marginTop:12,fontSize:12,padding:"8px 16px"}}>
+                  {copied==="seq"?"✓ Copié !":"📋 Copier toute la séquence"}
+                </button>
+              </div>
+
+              {/* CAPTIONS */}
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14}}>
+                <div style={S.card}>
+                  <div style={S.stitle}>📸 Caption Instagram</div>
+                  <div style={{fontSize:13,color:"#3a5570",lineHeight:1.8,whiteSpace:"pre-wrap",marginBottom:12}}>{genResult.caption_instagram}</div>
+                  <button onClick={()=>copier(genResult.caption_instagram,"ig")} style={{...S.btnMain,fontSize:12,padding:"8px 16px",background:"#E8417B"}}>
+                    {copied==="ig"?"✓ Copié !":"📋 Copier pour Instagram"}
+                  </button>
+                </div>
+                <div style={S.card}>
+                  <div style={S.stitle}>🎵 Caption TikTok</div>
+                  <div style={{fontSize:13,color:"#3a5570",lineHeight:1.8,whiteSpace:"pre-wrap",marginBottom:12}}>{genResult.caption_tiktok}</div>
+                  <button onClick={()=>copier(genResult.caption_tiktok,"tt")} style={{...S.btnMain,fontSize:12,padding:"8px 16px",background:"#0f0f0f"}}>
+                    {copied==="tt"?"✓ Copié !":"📋 Copier pour TikTok"}
+                  </button>
+                </div>
+              </div>
+
+              {/* MINIATURES + ALERTE VEO */}
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14}}>
+                <div style={S.card}>
+                  <div style={S.stitle}>🖼️ Options miniature</div>
+                  <div style={{marginBottom:10}}>
+                    <div style={{fontSize:10,fontWeight:700,color:"#2a6fad",marginBottom:4}}>VARIANTE A — Visage / Émotion</div>
+                    <div style={{fontSize:13,color:"#3a5570"}}>{genResult.miniature_a}</div>
+                  </div>
+                  <div>
+                    <div style={{fontSize:10,fontWeight:700,color:"#E8417B",marginBottom:4}}>VARIANTE B — Interface RM Flash</div>
+                    <div style={{fontSize:13,color:"#3a5570"}}>{genResult.miniature_b}</div>
+                  </div>
+                </div>
+                <div style={{display:"flex",flexDirection:"column",gap:14}}>
+                  <div style={{background:"#fff8e6",border:"1px solid #f0d080",borderRadius:12,padding:"16px"}}>
+                    <div style={{fontSize:10,fontWeight:700,color:"#b45309",letterSpacing:"0.15em",textTransform:"uppercase",marginBottom:8}}>⚠️ Alerte Veo — Ne pas générer</div>
+                    <div style={{fontSize:12,color:"#92400e",lineHeight:1.7}}>{genResult.alerte_veo}</div>
+                  </div>
+                  <div style={{background:"#eaf5ee",border:"1px solid #a8d9b8",borderRadius:12,padding:"16px"}}>
+                    <div style={{fontSize:10,fontWeight:700,color:"#1e6635",letterSpacing:"0.15em",textTransform:"uppercase",marginBottom:8}}>💡 Conseil semaine</div>
+                    <div style={{fontSize:12,color:"#2a7040",lineHeight:1.7}}>{genResult.conseil_semaine}</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* BOUTON REGÉNÉRER */}
+              <div style={{textAlign:"center"}}>
+                <button onClick={genererReel} style={{background:"rgba(42,111,173,0.1)",border:"1px solid #c4d8ee",borderRadius:10,padding:"10px 24px",cursor:"pointer",fontSize:13,color:"#2a6fad",fontWeight:600}}>
+                  ↺ Régénérer une variante
+                </button>
+              </div>
+            </div>
+          )}
+
+          {genResult?.erreur && (
+            <div style={{background:"#fdf0f0",border:"1px solid #f0aaaa",borderRadius:12,padding:"16px",fontSize:13,color:"#b03030"}}>
+              ⚠️ {genResult.erreur}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(<RMFlash/>);
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(React.createElement(RMFlash));
 </script>
 </body>
 </html>
